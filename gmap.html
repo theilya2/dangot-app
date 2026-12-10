@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>מפת אזורי חלוקה — Dangot</title>
+<style>
+  html,body{margin:0;height:100%;font-family:system-ui,'Segoe UI',Arial,sans-serif}
+  #map{position:absolute;inset:0}
+  .title{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:5;background:rgba(255,255,255,.95);
+    border:1px solid #d8dfe8;border-radius:10px;padding:6px 14px;font-weight:800;color:#0D3B66;font-size:15px;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+  .legend{background:rgba(255,255,255,.96);border:1px solid #d8dfe8;border-radius:10px;padding:10px 12px;margin:10px;font-size:13px;line-height:1.5;max-width:230px;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+  .legend h4{margin:0 0 7px;color:#0D3B66;font-size:14px}
+  .lrow{display:flex;align-items:center;gap:8px;margin:4px 0}
+  .sw{width:15px;height:15px;border-radius:4px;flex:none;border:1px solid rgba(0,0,0,.2)}
+  .lo{color:#44505e}
+  .legend .note{margin-top:8px;font-size:11.5px;color:#6b7684;border-top:1px solid #eef1f5;padding-top:7px}
+</style>
+</head>
+<body>
+<div class="title">מפת אזורי חלוקה — Dangot</div>
+<div id="map"></div>
+<script>
+const REGIONS=[
+ {name:"צפון מזרח",owner:"בוריס קנובל",color:"#2563eb",poly:[[33.28,35.58],[33.12,35.80],[32.68,35.68],[32.50,35.50],[32.55,35.25],[32.95,35.25],[33.10,35.33]]},
+ {name:"צפון מערב",owner:"ירון דוקטורי",color:"#059669",poly:[[33.08,35.11],[33.00,35.28],[32.55,35.25],[32.52,34.98],[32.70,34.95],[32.92,35.07]]},
+ {name:"השרון",owner:"מתן מינץ",color:"#d97706",poly:[[32.55,35.25],[32.52,34.98],[32.33,34.85],[32.12,34.80],[32.12,35.08],[32.45,35.18]]},
+ {name:"המרכז",owner:"יאיר לויאני · ירון אלמליח",color:"#dc2626",poly:[[32.12,34.80],[31.93,34.70],[31.86,34.96],[32.00,35.08],[32.12,35.08]]},
+ {name:"שפלה",owner:"שי בוסקילה",color:"#7c3aed",poly:[[31.93,34.70],[31.66,34.57],[31.52,34.90],[31.74,35.00],[31.86,34.96]]},
+ {name:"ירושלים",owner:"יורם נתן",color:"#db2777",poly:[[31.86,34.96],[31.74,35.00],[31.70,35.38],[31.98,35.30],[32.00,35.08]]},
+ {name:"דרום",owner:"גיא אלתר",color:"#ea580c",poly:[[31.66,34.57],[31.52,34.90],[31.70,35.38],[31.00,35.37],[30.61,35.20],[30.61,34.55],[30.90,34.37],[31.33,34.27]]},
+];
+const ALERT=[[30.61,34.55],[30.61,35.20],[30.10,35.15],[29.55,34.96],[30.40,34.49]];
+const HOME={"ירון דוקטורי":"קרית אתא","בוריס קנובל":"נוף הגליל","מתן מינץ":"זכרון יעקב","יאיר לויאני":"גני תקווה","ירון אלמליח":"בת ים","יורם נתן":"באר יעקב","שי בוסקילה":"יבנה","גיא אלתר":"נתיבות","דימיטרי דוידוף":"קדימה"};
+const HOMEC={"קרית אתא":[32.81,35.11],"נוף הגליל":[32.70,35.32],"זכרון יעקב":[32.57,34.95],"גני תקווה":[32.06,34.87],"בת ים":[32.02,34.75],"באר יעקב":[31.94,34.83],"יבנה":[31.88,34.74],"נתיבות":[31.42,34.59],"קדימה":[32.28,34.92]};
+
+function ll(p){return {lat:p[0],lng:p[1]};}
+function centroid(poly){let x=0,y=0;poly.forEach(p=>{x+=p[0];y+=p[1];});return {lat:x/poly.length,lng:y/poly.length};}
+
+function initMap(){
+  const map=new google.maps.Map(document.getElementById('map'),{
+    center:{lat:31.6,lng:34.9},zoom:8,mapTypeControl:true,streetViewControl:true,fullscreenControl:true,
+    mapTypeId:'roadmap'
+  });
+  const bounds=new google.maps.LatLngBounds();
+
+  // alert zone
+  new google.maps.Polygon({map,paths:ALERT.map(ll),strokeColor:'#64748b',strokeWeight:1,strokeOpacity:0.8,fillColor:'#94a3b8',fillOpacity:0.2});
+  new google.maps.Marker({map,position:centroid(ALERT),label:{text:'אזור התרעה',fontSize:'11px',fontWeight:'700',color:'#475569'},icon:{path:google.maps.SymbolPath.CIRCLE,scale:0}});
+
+  REGIONS.forEach(r=>{
+    new google.maps.Polygon({map,paths:r.poly.map(ll),strokeColor:r.color,strokeWeight:2,strokeOpacity:0.9,fillColor:r.color,fillOpacity:0.22});
+    r.poly.forEach(p=>bounds.extend(ll(p)));
+    const c=centroid(r.poly);
+    new google.maps.Marker({map,position:c,label:{text:r.name,fontSize:'13px',fontWeight:'800',color:'#0f172a'},icon:{path:google.maps.SymbolPath.CIRCLE,scale:0},title:r.name+' — '+r.owner});
+    new google.maps.Marker({map,position:{lat:c.lat-0.05,lng:c.lng},label:{text:r.owner,fontSize:'11px',fontWeight:'600',color:'#1e293b'},icon:{path:google.maps.SymbolPath.CIRCLE,scale:0}});
+  });
+
+  Object.keys(HOME).forEach(tech=>{
+    const city=HOME[tech],c=HOMEC[city];if(!c)return;
+    const m=new google.maps.Marker({map,position:ll(c),label:{text:'🏠',fontSize:'18px'},icon:{path:google.maps.SymbolPath.CIRCLE,scale:0},title:tech+' — '+city});
+    const iw=new google.maps.InfoWindow({content:'<b>'+tech+'</b><br>🏠 '+city});
+    m.addListener('click',()=>iw.open(map,m));
+  });
+
+  map.fitBounds(bounds);
+
+  // legend
+  const d=document.createElement('div');d.className='legend';
+  let h='<h4>אזורים וטכנאים</h4>';
+  REGIONS.forEach(r=>{const homes=r.owner.split(' · ').map(t=>HOME[t]?t+' (🏠'+HOME[t]+')':t).join(' · ');
+    h+='<div class="lrow"><span class="sw" style="background:'+r.color+'"></span><div><b>'+r.name+'</b><div class="lo">'+homes+'</div></div></div>';});
+  h+='<div class="lrow"><span class="sw" style="background:#94a3b8"></span><div><b>אזור התרעה</b><div class="lo">דרומית למצפה רמון</div></div></div>';
+  h+='<div class="note"><b>ברקוד:</b> צפון → ירון דוקטורי · שאר → דימיטרי דוידוף</div>';
+  d.innerHTML=h;
+  map.controls[google.maps.ControlPosition.RIGHT_TOP].push(d);
+}
+window.initMap=initMap;
+</script>
+<script async src="https://maps.googleapis.com/maps/api/js?key=AIzaSyBAqI25_tsL1YVr2l_kp-10u77OxRIVnfI&callback=initMap&language=iw&region=IL"></script>
+</body>
+</html>
