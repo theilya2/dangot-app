@@ -72,6 +72,21 @@ jobs:
             --notes "auto build ${{ steps.ver.outputs.name }}" \
             --latest
 
+      # Other branches: a pre-release with the APK, for testing on one phone.
+      # Not "latest", and Firebase is not touched, so technicians get nothing.
+      - name: Publish test pre-release
+        if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: test-v${{ steps.ver.outputs.name }}
+        run: |
+          gh release create "$TAG" \
+            app/build/outputs/apk/debug/app-debug.apk \
+            --title "TEST ONLY ${{ github.ref_name }} $TAG" \
+            --notes "Test build from branch ${{ github.ref_name }}. Not sent to technicians." \
+            --target "${{ github.sha }}" \
+            --prerelease --latest=false
+
       - name: Register version in Firebase
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         env:
