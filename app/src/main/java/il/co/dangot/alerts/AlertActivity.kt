@@ -91,6 +91,7 @@ class AlertActivity : AppCompatActivity() {
 
     private fun acknowledge() {
         stopAlarm()
+        Reminder.stop(this, alertId)
         try {
             getSystemService(NotificationManager::class.java).cancel(alertId.hashCode())
         } catch (_: Exception) {}

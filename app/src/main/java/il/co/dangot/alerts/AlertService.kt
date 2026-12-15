@@ -157,30 +157,7 @@ class AlertService : Service() {
     }
 
     private fun fireAlert(id: String, text: String, title: String) {
-        val intent = Intent(this, AlertActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra("id", id)
-            putExtra("text", text)
-            putExtra("title", title)
-        }
-        // direct launch (works when app foreground, or with draw-over-other-apps permission)
-        try { startActivity(intent) } catch (_: Exception) {}
-        val fsPi = PendingIntent.getActivity(
-            this, id.hashCode(), intent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        val notif = NotificationCompat.Builder(this, "alert")
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_CALL)
-            .setFullScreenIntent(fsPi, true)
-            .setAutoCancel(true)
-            .setOngoing(true)
-            .build()
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.notify(id.hashCode(), notif)
+        Alerts.fire(this, id, title, text)
+        Reminder.start(this, id, title, text)
     }
 }

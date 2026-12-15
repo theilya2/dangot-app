@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ '**' ]
   workflow_dispatch:
 
 permissions:
@@ -19,6 +19,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
       - name: Compute version
         id: ver
@@ -58,7 +59,9 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
+      # Only main publishes to technicians; other branches just build the APK.
       - name: Publish Release
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ steps.ver.outputs.name }}
@@ -70,6 +73,7 @@ jobs:
             --latest
 
       - name: Register version in Firebase
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         env:
           CODE: ${{ steps.ver.outputs.code }}
           NAME: ${{ steps.ver.outputs.name }}

@@ -297,6 +297,7 @@ class MainActivity : AppCompatActivity() {
         val tech = Prefs.tech(this) ?: return
         if (id.isEmpty()) return
         Prefs.addSeen(this, id)
+        Reminder.stop(this, id)
         try { getSystemService(android.app.NotificationManager::class.java).cancel(id.hashCode()) } catch (_: Exception) {}
         progress.visibility = View.VISIBLE
         Thread {
