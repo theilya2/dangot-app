@@ -1,0 +1,22 @@
+name: Send test alert
+
+# Writes ONE alert to /notify/בדיקה (the test listener) so a test phone can
+# try the re-ring. Runs only on pushes to this branch; no technician is notified.
+on:
+  push:
+    branches: [ send-test-alert ]
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Write test alert to Firebase
+        run: |
+          TS=$(date +%s%3N)
+          ID="check$(date +%Y%m%d%H%M%S)"
+          DB="https://diary-dangot-default-rtdb.europe-west1.firebasedatabase.app"
+          URL="$DB/notify/%D7%91%D7%93%D7%99%D7%A7%D7%94/$ID.json"
+          printf '{"title":"התראת בדיקה","text":"בדיקה של צלצול חוזר. אל תאשר עכשיו, חכה לצלצול השני.","ts":%s}' "$TS" > body.json
+          curl -fsS -X PUT "$URL" -H "Content-Type: application/json" --data-binary @body.json
+          echo
+          echo "sent $ID"
