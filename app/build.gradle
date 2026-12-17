@@ -13,6 +13,9 @@ android {
         targetSdk 34
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInteger()
         versionName = (System.getenv("VERSION_NAME") ?: "1.0")
+        // SHA-256 of the manager password, computed in CI from the MANAGER_PASSWORD secret.
+        // Empty = no password set, and the manager account can't be chosen.
+        buildConfigField "String", "MANAGER_PASS_SHA256", "\"${System.getenv("MANAGER_PASS_SHA256") ?: ""}\""
     }
 
     buildFeatures {

@@ -13,7 +13,12 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.EditText
 import android.widget.Spinner
+import android.widget.Toast
+import android.text.InputType
+import androidx.appcompat.app.AlertDialog
+import java.security.MessageDigest
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 
@@ -31,6 +36,37 @@ class SelectActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.register_btn).setOnClickListener {
             val tech = spinner.selectedItem as String
+            if (tech == Const.MANAGER) askManagerPassword { register(tech) } else register(tech)
+        }
+    }
+
+    /** The manager account needs the password set in GitHub (secret MANAGER_PASSWORD). */
+    private fun askManagerPassword(onOk: () -> Unit) {
+        val expected = BuildConfig.MANAGER_PASS_SHA256
+        if (expected.isBlank()) {
+            Toast.makeText(this, "לא הוגדרה סיסמת מנהל בגרסה הזו", Toast.LENGTH_LONG).show()
+            return
+        }
+        val input = EditText(this)
+        input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        input.hint = "סיסמה"
+        AlertDialog.Builder(this)
+            .setTitle("כניסת מנהל")
+            .setView(input)
+            .setPositiveButton("כניסה") { _, _ ->
+                if (sha256(input.text.toString()).equals(expected, ignoreCase = true)) onOk()
+                else Toast.makeText(this, "סיסמה שגויה", Toast.LENGTH_LONG).show()
+            }
+            .setNegativeButton("ביטול", null)
+            .show()
+    }
+
+    private fun sha256(s: String): String =
+        MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
+    private fun register(tech: String) {
+        run {
             Prefs.setTech(this, tech)
             requestPermissions()
             requestOverlay()

@@ -43,6 +43,19 @@ jobs:
             echo "no KEYSTORE_B64 secret set - using random debug signature"
           fi
 
+      # The manager password lives only in the GitHub secret MANAGER_PASSWORD.
+      # Only its SHA-256 goes into the app; the password itself is never written anywhere.
+      - name: Manager password hash
+        env:
+          MANAGER_PASSWORD: ${{ secrets.MANAGER_PASSWORD }}
+        run: |
+          if [ -n "$MANAGER_PASSWORD" ]; then
+            echo "MANAGER_PASS_SHA256=$(printf '%s' "$MANAGER_PASSWORD" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_ENV"
+            echo "manager password set"
+          else
+            echo "no MANAGER_PASSWORD secret - manager account disabled"
+          fi
+
       - name: Build debug APK
         env:
           VERSION_CODE: ${{ steps.ver.outputs.code }}
