@@ -317,6 +317,72 @@ class MainActivity : AppCompatActivity() {
         History.reply(this, id, title, text, reply) { runOnUiThread { if (tab == 1) loadNotifications() } }
     }
 
+    private fun notifCard(id: String, n: JSONObject): View {
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL; card.setBackgroundResource(R.drawable.card_bg)
+        card.setPadding(dp(14), dp(12), dp(14), dp(12))
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.bottomMargin = dp(10); card.layoutParams = lp
+
+        val t = TextView(this)
+        t.text = n.optString("title", "התראה"); t.setTypeface(null, Typeface.BOLD)
+        t.textSize = 16f; t.setTextColor(Color.parseColor("#0D3B66"))
+        card.addView(t)
+
+        val body = n.optString("text", "")
+        if (body.isNotBlank()) {
+            val b = TextView(this); b.text = body; b.textSize = 14.5f
+            b.setTextColor(Color.parseColor("#2A2F36")); b.setPadding(0, dp(6), 0, 0); b.setLineSpacing(0f, 1.12f)
+            card.addView(b)
+        }
+        val details = Cases.details(n)
+        if (details.isNotBlank()) {
+            val dv = TextView(this); dv.text = details; dv.textSize = 14f; dv.setTypeface(null, Typeface.BOLD)
+            dv.setTextColor(Color.parseColor("#0D3B66")); dv.setPadding(0, dp(6), 0, 0); dv.setLineSpacing(0f, 1.12f)
+            card.addView(dv)
+        }
+        val address = n.optString("address", "")
+        if (address.isNotBlank()) {
+            val w = chip("🚗 Waze", "#33CCFF") { Cases.waze(this, address) }
+            val wl = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            wl.topMargin = dp(8); w.layoutParams = wl
+            card.addView(w)
+        }
+        val footer = LinearLayout(this)
+        footer.orientation = LinearLayout.HORIZONTAL; footer.gravity = Gravity.CENTER_VERTICAL
+        footer.setPadding(0, dp(10), 0, 0)
+        val ts = n.optLong("ts", 0L)
+        val d = TextView(this)
+        d.text = if (ts > 0) SimpleDateFormat("HH:mm · dd/MM", Locale.US).format(Date(ts)) else ""
+        d.textSize = 12f; d.setTextColor(Color.parseColor("#9AA3AF"))
+        d.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        footer.addView(d)
+        card.addView(footer)
+        val answers = LinearLayout(this)
+        answers.orientation = LinearLayout.HORIZONTAL; answers.setPadding(0, dp(8), 0, 0)
+        val tTitle = n.optString("title", "התראה"); val tText = n.optString("text", "")
+        val opts = if (Prefs.tech(this) == Const.MANAGER) listOf("✓ ראיתי" to History.OK)
+            else listOf("✓ ${History.OK}" to History.OK, History.NO to History.NO, History.COORD to History.COORD)
+        for ((label, reply) in opts) {
+            val c = chip(label, replyColor(reply)) { answerNotification(id, tTitle, tText, reply) }
+            val cl = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            cl.marginEnd = dp(6); c.layoutParams = cl
+            answers.addView(c)
+        }
+        card.addView(answers)
+        return card
+    }
+
+    private fun chip(label: String, color: String, onClick: () -> Unit): TextView {
+        val t = TextView(this)
+        t.text = label; t.textSize = 13.5f; t.setTypeface(null, Typeface.BOLD); t.gravity = Gravity.CENTER
+        t.setTextColor(Color.WHITE); t.setPadding(dp(10), dp(8), dp(10), dp(8))
+        val bg = resources.getDrawable(R.drawable.badge_bg, theme).mutate()
+        bg.setTint(Color.parseColor(color)); t.background = bg
+        t.setOnClickListener { onClick() }
+        return t
+    }
+
     // ---------------- History tab ----------------
 
     private fun hm(t: Long) = if (t > 0) SimpleDateFormat("HH:mm · dd/MM", Locale.US).format(Date(t)) else ""
