@@ -9,14 +9,11 @@ import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
 class AlertActivity : AppCompatActivity() {
@@ -24,6 +21,8 @@ class AlertActivity : AppCompatActivity() {
     private var player: MediaPlayer? = null
     private var vibrator: Vibrator? = null
     private var alertId: String = ""
+    private var origTitle: String = ""
+    private var origText: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,7 +47,25 @@ class AlertActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.alert_title).text = title
         findViewById<TextView>(R.id.alert_text).text = text
 
-        findViewById<Button>(R.id.alert_ack).setOnClickListener { acknowledge() }
+        val data = try { JSONObject(intent.getStringExtra("data").orEmpty().ifBlank { "{}" }) } catch (_: Exception) { JSONObject() }
+        origTitle = data.optString("origTitle", "").ifBlank { title }
+        origText = data.optString("origText", "").ifBlank { text }
+        val details = Cases.details(data)
+        if (details.isNotBlank()) findViewById<TextView>(R.id.alert_details).apply { this.text = details; visibility = View.VISIBLE }
+        val address = data.optString("address", "")
+        if (address.isNotBlank()) findViewById<Button>(R.id.alert_waze).apply {
+            visibility = View.VISIBLE
+            setOnClickListener { Cases.waze(this@AlertActivity, address) }
+        }
+
+        findViewById<Button>(R.id.alert_ack).setOnClickListener { answer(History.OK) }
+        findViewById<Button>(R.id.alert_no).setOnClickListener { answer(History.NO) }
+        findViewById<Button>(R.id.alert_coord).setOnClickListener { answer(History.COORD) }
+        if (Prefs.tech(this) == Const.MANAGER) {
+            // the manager only confirms he saw it
+            findViewById<View>(R.id.alert_other).visibility = View.GONE
+            findViewById<Button>(R.id.alert_ack).text = "✓ ראיתי"
+        }
 
         startAlarm()
     }
@@ -89,38 +106,13 @@ class AlertActivity : AppCompatActivity() {
         try { vibrator?.cancel() } catch (_: Exception) {}
     }
 
-    private fun acknowledge() {
+    private fun answer(reply: String) {
         stopAlarm()
-        Reminder.stop(this, alertId)
         try {
             getSystemService(NotificationManager::class.java).cancel(alertId.hashCode())
         } catch (_: Exception) {}
-        sendAck()
+        History.reply(this, alertId, origTitle, origText, reply)
         finish()
-    }
-
-    private fun sendAck() {
-        val tech = Prefs.tech(this) ?: ""
-        val id = alertId
-        if (id.isEmpty()) return
-        Thread {
-            try {
-                val client = OkHttpClient()
-                // record the ack
-                val body = JSONObject().put("tech", tech).put("at", System.currentTimeMillis())
-                    .toString().toRequestBody("application/json".toMediaType())
-                client.newCall(
-                    Request.Builder().url(Const.DB + "/ack/" + Uri.encode(id) + ".json")
-                        .put(body).build()
-                ).execute().close()
-                // remove the delivered notification so it won't fire again elsewhere
-                client.newCall(
-                    Request.Builder()
-                        .url(Const.DB + "/notify/" + Uri.encode(tech) + "/" + Uri.encode(id) + ".json")
-                        .delete().build()
-                ).execute().close()
-            } catch (_: Exception) {}
-        }.start()
     }
 
     override fun onDestroy() {
@@ -130,6 +122,6 @@ class AlertActivity : AppCompatActivity() {
 
     @Suppress("OVERRIDE_DEPRECATION", "MissingSuperCall")
     override fun onBackPressed() {
-        // require explicit acknowledge — ignore back button
+        // require an explicit answer — ignore back button
     }
 }

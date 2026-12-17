@@ -54,8 +54,12 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.rail_sched).setOnClickListener { select(0) }
         findViewById<View>(R.id.rail_notif).setOnClickListener { select(1) }
         findViewById<View>(R.id.rail_upd).setOnClickListener { select(2) }
+        findViewById<View>(R.id.rail_hist).setOnClickListener { select(3) }
+        findViewById<View>(R.id.rail_mgr).setOnClickListener { select(4) }
+        if (tech == Const.MANAGER) findViewById<View>(R.id.rail_mgr).visibility = View.VISIBLE
+        History.prune(this)
 
-        select(0)
+        select(if (tech == Const.MANAGER) 4 else 0)
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -63,7 +67,7 @@ class MainActivity : AppCompatActivity() {
     private fun select(which: Int) {
         tab = which
         // rail highlight
-        val ids = intArrayOf(R.id.rail_sched, R.id.rail_notif, R.id.rail_upd)
+        val ids = intArrayOf(R.id.rail_sched, R.id.rail_notif, R.id.rail_upd, R.id.rail_hist, R.id.rail_mgr)
         for (i in ids.indices) {
             findViewById<View>(ids[i]).setBackgroundColor(
                 if (i == which) Color.parseColor("#E8EEFB") else Color.TRANSPARENT
@@ -74,6 +78,8 @@ class MainActivity : AppCompatActivity() {
             0 -> { title.text = "הלו״ז שלי"; loadSchedule() }
             1 -> { title.text = "התראות שלי"; loadNotifications() }
             2 -> { title.text = "עדכונים"; showUpdates() }
+            3 -> { title.text = "היסטוריית הודעות"; loadHistory() }
+            4 -> { title.text = "מסך מנהל"; loadManager() }
         }
     }
 
@@ -93,39 +99,50 @@ class MainActivity : AppCompatActivity() {
         val customer: String, val address: String, val contacts: List<Contact>
     )
 
+    private fun fetchSchedule(node: String, tech: String): Triple<String, Long, String?> {
+        val o = Api.getObj(Api.url(node)) ?: return Triple("", 0L, null)
+        return Triple(o.optString("date", ""), o.optLong("at", 0L), o.optJSONObject("techs")?.optString(tech, ""))
+    }
+
     private fun loadSchedule() {
         val tech = Prefs.tech(this) ?: return
         progress.visibility = View.VISIBLE
         Thread {
-            var raw: String? = null; var date = ""; var at = 0L
-            try {
-                client.newCall(Request.Builder().url("${Const.DB}/schedule.json").build()).execute().use { r ->
-                    if (r.isSuccessful) {
-                        val b = r.body?.string()
-                        if (!b.isNullOrBlank() && b != "null") {
-                            val o = JSONObject(b)
-                            date = o.optString("date", ""); at = o.optLong("at", 0L)
-                            raw = o.optJSONObject("techs")?.optString(tech, "")
-                        }
-                    }
-                }
-            } catch (_: Exception) {}
-            val text = raw
+            val today = fetchSchedule("schedule", tech)
+            val tomorrow = fetchSchedule("scheduleTomorrow", tech)
             runOnUiThread {
                 progress.visibility = View.GONE
                 if (tab != 0) return@runOnUiThread
                 content.removeAllViews()
-                addSub(buildSub(date, at))
-                if (text.isNullOrBlank() || text == "null") {
-                    val tv = TextView(this); tv.text = "אין לך קריאות להיום 👍\nהלו״ז מתעדכן כשהיומן נדחף מהמוקד."
-                    tv.textSize = 15f; tv.setTextColor(Color.parseColor("#55606C")); tv.setPadding(dp(8), dp(16), dp(8), dp(8))
-                    content.addView(tv); return@runOnUiThread
+                addSub(buildSub(today.first, today.second))
+                showDay(today.third, "אין לך קריאות להיום 👍\nהלו״ז מתעדכן כשהיומן נדחף מהמוקד.")
+                val tr = tomorrow.third
+                if (!tr.isNullOrBlank() && tr != "null") {
+                    val h = TextView(this)
+                    h.text = "מחר" + if (tomorrow.first.isNotBlank()) " · " + tomorrow.first else ""
+                    h.textSize = 17f; h.setTypeface(null, Typeface.BOLD); h.setTextColor(Color.parseColor("#0D3B66"))
+                    h.setPadding(dp(4), dp(18), dp(4), dp(8))
+                    content.addView(h)
+                    showDay(tr, "")
                 }
-                val cases = parse(text)
-                if (cases.isEmpty()) { msg(stripTags(text)); return@runOnUiThread }
-                for (c in cases) content.addView(card(c))
             }
         }.start()
+    }
+
+    private fun showDay(text: String?, emptyMsg: String) {
+        if (text.isNullOrBlank() || text == "null") {
+            if (emptyMsg.isEmpty()) return
+            val tv = TextView(this); tv.text = emptyMsg
+            tv.textSize = 15f; tv.setTextColor(Color.parseColor("#55606C")); tv.setPadding(dp(8), dp(16), dp(8), dp(8))
+            content.addView(tv); return
+        }
+        val cases = parse(text)
+        if (cases.isEmpty()) {
+            val tv = TextView(this); tv.text = stripTags(text); tv.textSize = 15f
+            tv.setTextColor(Color.parseColor("#55606C")); tv.setPadding(dp(8), dp(8), dp(8), dp(8))
+            content.addView(tv); return
+        }
+        for (c in cases) content.addView(card(c))
     }
 
     private fun addSub(s: String) {
@@ -280,11 +297,11 @@ class MainActivity : AppCompatActivity() {
                 if (tab != 1) return@runOnUiThread
                 content.removeAllViews()
                 val hint = TextView(this)
-                hint.text = "קריאות שממתינות לאישור. אשר/י כל אחת כאן או בהתראה הקופצת."
+                hint.text = "קריאות שממתינות לתשובה. ענה/י על כל אחת כאן או בהתראה הקופצת."
                 hint.textSize = 12.5f; hint.setTextColor(Color.parseColor("#9AA3AF")); hint.setPadding(dp(4), 0, dp(4), dp(8))
                 content.addView(hint)
                 if (items.isEmpty()) {
-                    val tv = TextView(this); tv.text = "אין קריאות שממתינות לאישור ✓"
+                    val tv = TextView(this); tv.text = "אין קריאות שממתינות לתשובה ✓"
                     tv.textSize = 15f; tv.setTextColor(Color.parseColor("#55606C")); tv.setPadding(dp(8), dp(16), dp(8), dp(8))
                     content.addView(tv); return@runOnUiThread
                 }
@@ -293,61 +310,140 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
-    private fun ackNotification(id: String) {
-        val tech = Prefs.tech(this) ?: return
+    private fun answerNotification(id: String, title: String, text: String, reply: String) {
         if (id.isEmpty()) return
-        Prefs.addSeen(this, id)
-        Reminder.stop(this, id)
         try { getSystemService(android.app.NotificationManager::class.java).cancel(id.hashCode()) } catch (_: Exception) {}
         progress.visibility = View.VISIBLE
+        History.reply(this, id, title, text, reply) { runOnUiThread { if (tab == 1) loadNotifications() } }
+    }
+
+    // ---------------- History tab ----------------
+
+    private fun hm(t: Long) = if (t > 0) SimpleDateFormat("HH:mm · dd/MM", Locale.US).format(Date(t)) else ""
+
+    private fun replyColor(r: String) = when (r) {
+        History.OK -> "#2E7D32"; History.NO -> "#B23A3A"; History.COORD -> "#B7791F"; else -> "#78808C"
+    }
+
+    private fun loadHistory() {
+        val tech = Prefs.tech(this) ?: return
+        progress.visibility = View.VISIBLE
         Thread {
-            try {
-                val body = JSONObject().put("tech", tech).put("at", System.currentTimeMillis())
-                    .toString().toRequestBody("application/json".toMediaType())
-                client.newCall(Request.Builder().url(Const.DB + "/ack/" + Uri.encode(id) + ".json").put(body).build()).execute().close()
-                client.newCall(Request.Builder().url(Const.DB + "/notify/" + Uri.encode(tech) + "/" + Uri.encode(id) + ".json").delete().build()).execute().close()
-            } catch (_: Exception) {}
-            runOnUiThread { if (tab == 1) loadNotifications() }
+            val items = ArrayList<Pair<String, JSONObject>>()
+            Api.getObj(Api.url("history", tech))?.let { o ->
+                val keys = o.keys()
+                while (keys.hasNext()) { val k = keys.next(); o.optJSONObject(k)?.let { items.add(k to it) } }
+            }
+            items.sortByDescending { it.second.optLong("deliveredAt", it.second.optLong("ts", 0L)) }
+            runOnUiThread {
+                progress.visibility = View.GONE
+                if (tab != 3) return@runOnUiThread
+                content.removeAllViews()
+                addSub("כל ההודעות שהגיעו לטלפון ב-30 הימים האחרונים")
+                if (items.isEmpty()) { msg("עוד אין הודעות בהיסטוריה."); return@runOnUiThread }
+                for ((_, h) in items.take(100)) content.addView(historyCard(null, h))
+            }
         }.start()
     }
 
-    private fun notifCard(id: String, n: JSONObject): View {
+    private fun historyCard(tech: String?, h: JSONObject): View {
         val card = LinearLayout(this)
         card.orientation = LinearLayout.VERTICAL; card.setBackgroundResource(R.drawable.card_bg)
-        card.setPadding(dp(14), dp(12), dp(14), dp(12))
+        card.setPadding(dp(14), dp(10), dp(14), dp(10))
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        lp.bottomMargin = dp(10); card.layoutParams = lp
+        lp.bottomMargin = dp(8); card.layoutParams = lp
 
+        val head = LinearLayout(this); head.orientation = LinearLayout.HORIZONTAL; head.gravity = Gravity.CENTER_VERTICAL
         val t = TextView(this)
-        t.text = n.optString("title", "התראה"); t.setTypeface(null, Typeface.BOLD)
-        t.textSize = 16f; t.setTextColor(Color.parseColor("#0D3B66"))
-        card.addView(t)
+        t.text = (if (tech != null) "$tech · " else "") + h.optString("title", "התראה")
+        t.textSize = 15f; t.setTypeface(null, Typeface.BOLD); t.setTextColor(Color.parseColor("#0D3B66"))
+        t.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        head.addView(t)
+        val reply = h.optString("reply", "")
+        val delivered = h.optLong("deliveredAt", 0L)
+        val status = when {
+            reply.isNotBlank() -> reply
+            delivered > 0 -> "ממתין לתשובה"
+            else -> "לא הגיע לטלפון"
+        }
+        val badge = TextView(this)
+        badge.text = status; badge.textSize = 12f; badge.setTypeface(null, Typeface.BOLD)
+        badge.setTextColor(Color.WHITE); badge.setPadding(dp(10), dp(4), dp(10), dp(4))
+        val bg = resources.getDrawable(R.drawable.badge_bg, theme).mutate()
+        bg.setTint(Color.parseColor(if (reply.isNotBlank()) replyColor(reply) else if (delivered > 0) "#E0A800" else "#9AA3AF"))
+        badge.background = bg
+        head.addView(badge)
+        card.addView(head)
 
-        val body = n.optString("text", "")
+        val details = Cases.details(h)
+        val body = listOf(details, h.optString("text", "")).filter { it.isNotBlank() }.joinToString("\n")
         if (body.isNotBlank()) {
-            val b = TextView(this); b.text = body; b.textSize = 14.5f
-            b.setTextColor(Color.parseColor("#2A2F36")); b.setPadding(0, dp(6), 0, 0); b.setLineSpacing(0f, 1.12f)
+            val b = TextView(this); b.text = body; b.textSize = 13.5f; b.maxLines = 4
+            b.setTextColor(Color.parseColor("#2A2F36")); b.setPadding(0, dp(4), 0, 0)
             card.addView(b)
         }
-        val footer = LinearLayout(this)
-        footer.orientation = LinearLayout.HORIZONTAL; footer.gravity = Gravity.CENTER_VERTICAL
-        footer.setPadding(0, dp(10), 0, 0)
-        val ts = n.optLong("ts", 0L)
-        val d = TextView(this)
-        d.text = if (ts > 0) SimpleDateFormat("HH:mm · dd/MM", Locale.US).format(Date(ts)) else ""
-        d.textSize = 12f; d.setTextColor(Color.parseColor("#9AA3AF"))
-        d.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        footer.addView(d)
-
-        val ack = TextView(this)
-        ack.text = "✓ אשר קבלה"; ack.textSize = 14f; ack.setTypeface(null, Typeface.BOLD)
-        ack.setTextColor(Color.WHITE); ack.setPadding(dp(16), dp(8), dp(16), dp(8))
-        val abg = resources.getDrawable(R.drawable.badge_bg, theme).mutate()
-        abg.setTint(Color.parseColor("#2E7D32")); ack.background = abg
-        ack.setOnClickListener { ackNotification(id) }
-        footer.addView(ack)
-        card.addView(footer)
+        val times = ArrayList<String>()
+        h.optLong("ts", 0L).let { if (it > 0) times.add("נשלחה " + hm(it)) }
+        if (delivered > 0) times.add("הגיעה " + hm(delivered))
+        h.optLong("ackAt", 0L).let { if (it > 0) times.add("נענתה " + hm(it)) }
+        if (times.isNotEmpty()) {
+            val tv = TextView(this); tv.text = times.joinToString("  ·  "); tv.textSize = 12f
+            tv.setTextColor(Color.parseColor("#78808C")); tv.setPadding(0, dp(6), 0, 0)
+            card.addView(tv)
+        }
         return card
+    }
+
+    // ---------------- Manager tab ----------------
+
+    private fun loadManager() {
+        progress.visibility = View.VISIBLE
+        Thread {
+            val cutoff = System.currentTimeMillis() - 48 * 3600_000L
+            val rows = ArrayList<Pair<String, JSONObject>>()
+            val hist = Api.getObj(Api.url("history"))
+            val pending = Api.getObj(Api.url("notify"))
+            val seen = HashSet<String>()
+            for (tech in Const.TECHS) {
+                if (tech == Const.MANAGER) continue
+                hist?.optJSONObject(tech)?.let { o ->
+                    val keys = o.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next(); val h = o.optJSONObject(k) ?: continue
+                        if (h.optLong("ts", h.optLong("deliveredAt", 0L)) < cutoff) continue
+                        seen.add("$tech/$k"); rows.add(tech to h)
+                    }
+                }
+                // sent but never reached the phone
+                pending?.optJSONObject(tech)?.let { o ->
+                    val keys = o.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next(); val n = o.optJSONObject(k) ?: continue
+                        if ("$tech/$k" in seen) continue
+                        if (n.optLong("ts", 0L) in 1 until cutoff) continue
+                        rows.add(tech to n)
+                    }
+                }
+            }
+            fun open(h: JSONObject) = h.optString("reply", "").isBlank()
+            rows.sortWith(compareBy<Pair<String, JSONObject>> { if (open(it.second)) 0 else 1 }
+                .thenByDescending { it.second.optLong("ts", it.second.optLong("deliveredAt", 0L)) })
+            val openCount = rows.count { open(it.second) }
+            val notOk = rows.count { val r = it.second.optString("reply", ""); r.isNotBlank() && r != History.OK }
+            runOnUiThread {
+                progress.visibility = View.GONE
+                if (tab != 4) return@runOnUiThread
+                content.removeAllViews()
+                addSub("48 השעות האחרונות · $openCount בלי תשובה · $notOk ענו שלא יגיעו או צריכים תאום")
+                val refresh = chip("↻ רענון", "#0D3B66") { loadManager() }
+                val rl = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                rl.bottomMargin = dp(10); refresh.layoutParams = rl
+                content.addView(refresh)
+                if (rows.isEmpty()) { val tv = TextView(this); tv.text = "לא נשלחו הודעות לטכנאים ב-48 השעות האחרונות."
+                    tv.textSize = 15f; tv.setTextColor(Color.parseColor("#55606C")); content.addView(tv); return@runOnUiThread }
+                for ((tech, h) in rows) content.addView(historyCard(tech, h))
+            }
+        }.start()
     }
 
     // ---------------- Updates tab ----------------

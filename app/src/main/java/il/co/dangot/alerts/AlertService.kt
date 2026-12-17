@@ -153,11 +153,17 @@ class AlertService : Service() {
         // ignore items older than 2 hours (stale), but still mark seen
         if (ts in 1..(System.currentTimeMillis() - 2 * 3600_000L)) { Prefs.addSeen(this, id); return }
         Prefs.addSeen(this, id)
-        fireAlert(id, n.optString("text", "קריאה חדשה"), n.optString("title", "התראה"))
+        fireAlert(id, n)
     }
 
-    private fun fireAlert(id: String, text: String, title: String) {
-        Alerts.fire(this, id, title, text)
-        Reminder.start(this, id, title, text)
+    private fun fireAlert(id: String, n: JSONObject) {
+        val title = n.optString("title", "התראה")
+        val text = n.optString("text", "קריאה חדשה")
+        val data = JSONObject()
+        for (f in History.CASE_FIELDS) if (n.optString(f, "").isNotBlank()) data.put(f, n.optString(f))
+        val d = if (data.length() > 0) data.toString() else ""
+        Alerts.fire(this, id, title, text, d)
+        Reminder.start(this, id, title, text, d)
+        History.delivered(this, id, n)
     }
 }

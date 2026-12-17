@@ -8,12 +8,13 @@ import androidx.core.app.NotificationCompat
 
 /** Shows the full-screen, ringing alert. Shared by AlertService and the reminder receiver. */
 object Alerts {
-    fun fire(ctx: Context, id: String, title: String, text: String) {
+    fun fire(ctx: Context, id: String, title: String, text: String, data: String = "") {
         val intent = Intent(ctx, AlertActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("id", id)
             putExtra("text", text)
             putExtra("title", title)
+            putExtra("data", data)
         }
         // direct launch (works when app foreground, or with draw-over-other-apps permission)
         try { ctx.startActivity(intent) } catch (_: Exception) {}

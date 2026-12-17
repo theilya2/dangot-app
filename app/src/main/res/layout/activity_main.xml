@@ -88,6 +88,41 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/rail_hist"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:gravity="center"
+                android:paddingTop="16dp"
+                android:paddingBottom="16dp"
+                android:clickable="true"
+                android:focusable="true">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="📜" android:textSize="24sp" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="היסטוריה" android:gravity="center" android:textSize="11sp"
+                    android:layout_marginTop="4dp" android:textColor="#2A2F36" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/rail_mgr"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:gravity="center"
+                android:paddingTop="16dp"
+                android:paddingBottom="16dp"
+                android:visibility="gone"
+                android:clickable="true"
+                android:focusable="true">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="👥" android:textSize="24sp" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="מנהל" android:gravity="center" android:textSize="11sp"
+                    android:layout_marginTop="4dp" android:textColor="#2A2F36" />
+            </LinearLayout>
+
+            <LinearLayout
                 android:id="@+id/rail_upd"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

@@ -32,10 +32,10 @@ object Reminder {
     private fun intervalFor(title: String) = if (title.contains("דחוף")) URGENT_MS else NORMAL_MS
 
     /** Called when an alert first arrives. Remembers it and schedules the first reminder. */
-    fun start(c: Context, id: String, title: String, text: String) {
+    fun start(c: Context, id: String, title: String, text: String, data: String = "") {
         if (id.isEmpty() || id.startsWith("test")) return
         if (prefs(c).contains(id)) return
-        val o = JSONObject().put("title", title).put("text", text).put("sent", System.currentTimeMillis())
+        val o = JSONObject().put("title", title).put("text", text).put("data", data).put("sent", System.currentTimeMillis())
         prefs(c).edit().putString(id, o.toString()).apply()
         schedule(c, id, intervalFor(title))
     }
@@ -94,8 +94,10 @@ object Reminder {
         }
         val title = o.optString("title", "התראה")
         val sentAt = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(o.optLong("sent")))
-        val text = o.optString("text", "") + "\n\nההודעה נשלחה ב-" + sentAt + ". לחץ \"אישור קבלה\"."
-        Alerts.fire(c, id, "עוד לא אישרת הודעה", text)
+        val text = o.optString("text", "") + "\n\nההודעה נשלחה ב-" + sentAt + ". בחר תשובה."
+        val data = try { JSONObject(o.optString("data", "").ifBlank { "{}" }) } catch (_: Exception) { JSONObject() }
+        data.put("origTitle", title).put("origText", o.optString("text", ""))
+        Alerts.fire(c, id, "עוד לא אישרת הודעה", text, data.toString())
         schedule(c, id, intervalFor(title))
     }
 }
