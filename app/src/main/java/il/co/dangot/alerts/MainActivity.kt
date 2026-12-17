@@ -58,6 +58,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.rail_mgr).setOnClickListener { select(4) }
         if (tech == Const.MANAGER) findViewById<View>(R.id.rail_mgr).visibility = View.VISIBLE
         History.prune(this)
+        Updater.auto(this)
 
         select(if (tech == Const.MANAGER) 4 else 0)
     }

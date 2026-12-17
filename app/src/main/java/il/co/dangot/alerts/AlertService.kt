@@ -39,6 +39,7 @@ class AlertService : Service() {
         val tech = Prefs.tech(this)
         if (tech == null) { stopSelf(); return START_NOT_STICKY }
         running = true
+        Updater.auto(this)
         if (tech != currentTech) {
             currentTech = tech
             try { call?.cancel() } catch (_: Exception) {}
@@ -122,6 +123,7 @@ class AlertService : Service() {
     }
 
     private fun handle(event: String, data: String) {
+        Updater.auto(this) // runs at most every 3 hours; the stream's keep-alive events drive it
         if (event != "put" && event != "patch") return
         if (data.isEmpty() || data == "null") return
         try {
