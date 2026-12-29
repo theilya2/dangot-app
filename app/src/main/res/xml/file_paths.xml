@@ -3,4 +3,6 @@
     <cache-path name="updates" path="updates/" />
     <files-path name="files_updates" path="updates/" />
     <external-cache-path name="ext_updates" path="updates/" />
+    <cache-path name="photos" path="photos/" />
+    <cache-path name="reports" path="reports/" />
 </paths>

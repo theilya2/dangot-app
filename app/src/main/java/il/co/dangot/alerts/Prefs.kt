@@ -9,6 +9,9 @@ object Prefs {
     fun setTech(c: Context, t: String) = p(c).edit().putString("tech", t).apply()
     fun clearTech(c: Context) = p(c).edit().remove("tech").apply()
 
+    fun vehicle(c: Context): String = p(c).getString("vehicle", "") ?: ""
+    fun setVehicle(c: Context, v: String) = p(c).edit().putString("vehicle", v).apply()
+
     const val RESET_CODE = "dangot67778"
 
     fun seen(c: Context): Set<String> = p(c).getStringSet("seen", HashSet()) ?: HashSet()

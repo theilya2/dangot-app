@@ -15,7 +15,10 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import okhttp3.MediaType.Companion.toMediaType
@@ -56,6 +59,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.rail_upd).setOnClickListener { select(2) }
         findViewById<View>(R.id.rail_hist).setOnClickListener { select(3) }
         findViewById<View>(R.id.rail_mgr).setOnClickListener { select(4) }
+        findViewById<View>(R.id.rail_exp).setOnClickListener { select(5) }
         if (tech == Const.MANAGER) findViewById<View>(R.id.rail_mgr).visibility = View.VISIBLE
         History.prune(this)
         Updater.auto(this)
@@ -68,7 +72,7 @@ class MainActivity : AppCompatActivity() {
     private fun select(which: Int) {
         tab = which
         // rail highlight
-        val ids = intArrayOf(R.id.rail_sched, R.id.rail_notif, R.id.rail_upd, R.id.rail_hist, R.id.rail_mgr)
+        val ids = intArrayOf(R.id.rail_sched, R.id.rail_notif, R.id.rail_upd, R.id.rail_hist, R.id.rail_mgr, R.id.rail_exp)
         for (i in ids.indices) {
             findViewById<View>(ids[i]).setBackgroundColor(
                 if (i == which) Color.parseColor("#E8EEFB") else Color.TRANSPARENT
@@ -81,6 +85,8 @@ class MainActivity : AppCompatActivity() {
             2 -> { title.text = "עדכונים"; showUpdates() }
             3 -> { title.text = "היסטוריית הודעות"; loadHistory() }
             4 -> { title.text = "מסך מנהל"; loadManager() }
+            5 -> if (Prefs.tech(this) == Const.MANAGER) { title.text = "סיכום הוצאות"; showExpenseReport() }
+                 else { title.text = "טופס הוצאה"; showExpenseForm() }
         }
     }
 
@@ -511,6 +517,246 @@ class MainActivity : AppCompatActivity() {
                 for ((tech, h) in rows) content.addView(historyCard(tech, h))
             }
         }.start()
+    }
+
+    // ---------------- Expenses tab ----------------
+
+    private var expPhoto: ByteArray? = null
+    private var expPhotoUri: Uri? = null
+    private var expPhotoView: TextView? = null
+
+    private val takePhoto = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val u = expPhotoUri
+        if (ok && u != null) loadExpensePhoto(u)
+    }
+    private val pickPhoto = registerForActivityResult(ActivityResultContracts.GetContent()) { u ->
+        if (u != null) loadExpensePhoto(u)
+    }
+
+    private fun loadExpensePhoto(u: Uri) {
+        progress.visibility = View.VISIBLE
+        Thread {
+            val bytes = Expenses.preparePhoto(this, u)
+            runOnUiThread {
+                progress.visibility = View.GONE
+                if (bytes == null) { Toast.makeText(this, "לא הצלחתי לקרוא את התמונה, נסה שוב", Toast.LENGTH_LONG).show(); return@runOnUiThread }
+                expPhoto = bytes
+                expPhotoView?.text = "✓ צילום מצורף (${bytes.size / 1024} KB)"
+                expPhotoView?.setTextColor(Color.parseColor("#2E7D32"))
+            }
+        }.start()
+    }
+
+    private fun startCamera() {
+        try {
+            val dir = File(cacheDir, "photos"); dir.mkdirs()
+            dir.listFiles()?.forEach { it.delete() }
+            val f = File(dir, "receipt_${System.currentTimeMillis()}.jpg")
+            val u = FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
+            expPhotoUri = u
+            takePhoto.launch(u)
+        } catch (_: Exception) {
+            Toast.makeText(this, "לא נמצאה מצלמה, אפשר לבחור תמונה מהגלריה", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun label(text: String): TextView {
+        val tv = TextView(this); tv.text = text; tv.textSize = 13.5f; tv.setTypeface(null, Typeface.BOLD)
+        tv.setTextColor(Color.parseColor("#0D3B66")); tv.setPadding(0, dp(12), 0, dp(4))
+        return tv
+    }
+
+    private fun field(hint: String, type: Int, value: String = ""): EditText {
+        val e = EditText(this); e.hint = hint; e.inputType = type; e.setText(value); e.textSize = 16f
+        e.setBackgroundResource(R.drawable.card_bg); e.setPadding(dp(12), dp(10), dp(12), dp(10))
+        return e
+    }
+
+    private fun showExpenseForm() {
+        val tech = Prefs.tech(this) ?: return
+        content.removeAllViews()
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL; card.setBackgroundResource(R.drawable.card_bg)
+        card.setPadding(dp(16), dp(10), dp(16), dp(16))
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.bottomMargin = dp(12); card.layoutParams = lp
+
+        card.addView(label("שם מלא"))
+        val name = TextView(this); name.text = tech; name.textSize = 16f
+        name.setTextColor(Color.parseColor("#2A2F36")); name.setPadding(dp(4), 0, dp(4), 0)
+        card.addView(name)
+
+        card.addView(label("מס' רכב"))
+        val vehicle = field("למשל 12-345-67", InputType.TYPE_CLASS_TEXT, Prefs.vehicle(this))
+        card.addView(vehicle)
+
+        card.addView(label("סכום (₪)"))
+        val amount = field("0", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        card.addView(amount)
+
+        card.addView(label("סיבה"))
+        val reason = field("למשל דלק, חניה, חלק", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE)
+        card.addView(reason)
+
+        card.addView(label("צילום החשבונית"))
+        val pv = TextView(this)
+        pv.text = if (expPhoto != null) "✓ צילום מצורף" else "עוד לא צורף צילום"
+        pv.textSize = 14f; pv.setTextColor(Color.parseColor(if (expPhoto != null) "#2E7D32" else "#78808C"))
+        expPhotoView = pv
+        card.addView(pv)
+        val prow = LinearLayout(this); prow.orientation = LinearLayout.HORIZONTAL; prow.setPadding(0, dp(8), 0, 0)
+        val cam = chip("📷 צלם", "#1565C0") { startCamera() }
+        val gal = chip("🖼️ מהגלריה", "#607D8B") { try { pickPhoto.launch("image/*") } catch (_: Exception) {} }
+        for (c in listOf(cam, gal)) {
+            val cl = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f); cl.marginEnd = dp(6)
+            c.layoutParams = cl; prow.addView(c)
+        }
+        card.addView(prow)
+
+        val send = Button(this)
+        send.text = "📤 שלח טופס"; send.setTextColor(Color.WHITE)
+        send.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#2E7D32"))
+        val sl = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT); sl.topMargin = dp(16)
+        send.layoutParams = sl
+        send.setOnClickListener {
+            val v = vehicle.text.toString().trim()
+            val a = amount.text.toString().trim().replace(",", ".").toDoubleOrNull()
+            val r = reason.text.toString().trim()
+            val missing = when {
+                v.isEmpty() -> "חסר מספר רכב"
+                a == null || a <= 0 -> "חסר סכום"
+                r.isEmpty() -> "חסרה סיבה"
+                expPhoto == null -> "חסר צילום של החשבונית"
+                else -> null
+            }
+            if (missing != null) { Toast.makeText(this, missing, Toast.LENGTH_LONG).show(); return@setOnClickListener }
+            send.isEnabled = false; send.text = "שולח…"
+            Prefs.setVehicle(this, v)
+            val photo = expPhoto
+            Thread {
+                val ok = Expenses.submit(tech, v, a!!, r, photo)
+                runOnUiThread {
+                    if (ok) {
+                        expPhoto = null
+                        Toast.makeText(this, "הטופס נשלח ✓", Toast.LENGTH_LONG).show()
+                        if (tab == 5) showExpenseForm()
+                    } else {
+                        send.isEnabled = true; send.text = "📤 שלח טופס"
+                        Toast.makeText(this, "השליחה נכשלה, בדוק אינטרנט ונסה שוב", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.start()
+        }
+        card.addView(send)
+        content.addView(card)
+
+        // what I sent this month
+        val month = Expenses.monthKey(System.currentTimeMillis())
+        val head = TextView(this)
+        head.text = "מה ששלחתי החודש (${Expenses.monthLabel(month)})"
+        head.textSize = 15f; head.setTypeface(null, Typeface.BOLD); head.setTextColor(Color.parseColor("#0D3B66"))
+        head.setPadding(dp(4), dp(6), dp(4), dp(6))
+        content.addView(head)
+        val list = LinearLayout(this); list.orientation = LinearLayout.VERTICAL
+        content.addView(list)
+        Thread {
+            val items = Expenses.list(tech, month).reversed()
+            runOnUiThread {
+                if (tab != 5) return@runOnUiThread
+                if (items.isEmpty()) {
+                    val tv = TextView(this); tv.text = "עוד לא נשלחו טפסים החודש."; tv.textSize = 14f
+                    tv.setTextColor(Color.parseColor("#78808C")); tv.setPadding(dp(4), 0, dp(4), 0); list.addView(tv)
+                    return@runOnUiThread
+                }
+                val total = items.sumOf { it.o.optDouble("amount", 0.0) }
+                val tv = TextView(this); tv.text = "${items.size} טפסים · סה״כ ${Expenses.formatAmount(total)}"
+                tv.textSize = 13f; tv.setTextColor(Color.parseColor("#78808C")); tv.setPadding(dp(4), 0, dp(4), dp(8))
+                list.addView(tv)
+                for (x in items) list.addView(expenseCard(tech, x))
+            }
+        }.start()
+    }
+
+    private fun expenseCard(tech: String, item: Expenses.Item): View {
+        val e = item.o
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.HORIZONTAL; card.gravity = Gravity.CENTER_VERTICAL
+        card.setBackgroundResource(R.drawable.card_bg); card.setPadding(dp(14), dp(10), dp(14), dp(10))
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.bottomMargin = dp(8); card.layoutParams = lp
+        val tv = TextView(this)
+        tv.text = "${Expenses.formatAmount(e.optDouble("amount", 0.0))} · ${e.optString("reason", "")}\n" +
+            hm(e.optLong("ts", 0L)) + (if (e.optBoolean("photo", false)) " · 📷" else "")
+        tv.textSize = 14f; tv.setTextColor(Color.parseColor("#2A2F36"))
+        tv.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        card.addView(tv)
+        val del = chip("🗑", "#B23A3A") {
+            AlertDialog.Builder(this).setTitle("למחוק את הטופס?")
+                .setMessage("${Expenses.formatAmount(e.optDouble("amount", 0.0))} · ${e.optString("reason", "")}")
+                .setPositiveButton("מחק") { _, _ ->
+                    Thread {
+                        val ok = Expenses.delete(tech, item.id)
+                        runOnUiThread {
+                            Toast.makeText(this, if (ok) "נמחק" else "המחיקה נכשלה", Toast.LENGTH_SHORT).show()
+                            if (tab == 5) showExpenseForm()
+                        }
+                    }.start()
+                }
+                .setNegativeButton("ביטול", null).show()
+        }
+        card.addView(del)
+        return card
+    }
+
+    private fun showExpenseReport() {
+        content.removeAllViews()
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL; card.setBackgroundResource(R.drawable.card_bg)
+        card.setPadding(dp(16), dp(14), dp(16), dp(16))
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        card.layoutParams = lp
+        val t = TextView(this)
+        t.text = "קובץ אקסל חודשי: גיליון לכל טכנאי, שורה לכל חשבונית עם הצילום."
+        t.textSize = 14f; t.setTextColor(Color.parseColor("#2A2F36"))
+        card.addView(t)
+        card.addView(label("חודש"))
+        val months = Expenses.lastMonths()
+        val spinner = android.widget.Spinner(this)
+        spinner.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
+            months.map { Expenses.monthLabel(it) })
+        card.addView(spinner)
+        val status = TextView(this); status.textSize = 13f; status.setTextColor(Color.parseColor("#78808C"))
+        status.setPadding(0, dp(8), 0, 0)
+        val btn = Button(this)
+        btn.text = "📊 הפק אקסל ושתף"; btn.setTextColor(Color.WHITE)
+        btn.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#1E40AF"))
+        val bl = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT); bl.topMargin = dp(14)
+        btn.layoutParams = bl
+        btn.setOnClickListener {
+            val month = months[spinner.selectedItemPosition.coerceIn(0, months.size - 1)]
+            btn.isEnabled = false; status.text = "מכין את הקובץ…"
+            Thread {
+                val res = Expenses.buildReport(this, month) { s -> runOnUiThread { status.text = s } }
+                runOnUiThread {
+                    btn.isEnabled = true
+                    if (res == null) { status.text = "לא הצלחתי להכין את הקובץ, נסה שוב"; return@runOnUiThread }
+                    val (file, count) = res
+                    status.text = "$count טפסים ב-${Expenses.monthLabel(month)}"
+                    try {
+                        val u = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                        val i = Intent(Intent.ACTION_SEND)
+                            .setType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                            .putExtra(Intent.EXTRA_STREAM, u)
+                            .putExtra(Intent.EXTRA_SUBJECT, "הוצאות טכנאים ${Expenses.monthLabel(month)}")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        startActivity(Intent.createChooser(i, "שליחת האקסל"))
+                    } catch (_: Exception) { status.text = "הקובץ מוכן אבל לא נמצאה אפליקציה לשיתוף" }
+                }
+            }.start()
+        }
+        card.addView(btn)
+        card.addView(status)
+        content.addView(card)
     }
 
     // ---------------- Updates tab ----------------

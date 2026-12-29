@@ -30,6 +30,8 @@ object Api {
     } catch (_: Exception) { false }
 
     fun put(url: String, o: JSONObject) = send(Request.Builder().url(url).put(o.toString().toRequestBody(JSON)))
+    /** PUT a raw JSON value (e.g. a quoted string). */
+    fun putRaw(url: String, json: String) = send(Request.Builder().url(url).put(json.toRequestBody(JSON)))
     fun patch(url: String, o: JSONObject) = send(Request.Builder().url(url).patch(o.toString().toRequestBody(JSON)))
     fun delete(url: String) = send(Request.Builder().url(url).delete())
 }
