@@ -85,8 +85,7 @@ class MainActivity : AppCompatActivity() {
             2 -> { title.text = "עדכונים"; showUpdates() }
             3 -> { title.text = "היסטוריית הודעות"; loadHistory() }
             4 -> { title.text = "מסך מנהל"; loadManager() }
-            5 -> if (Prefs.tech(this) == Const.MANAGER) { title.text = "סיכום הוצאות"; showExpenseReport() }
-                 else { title.text = "טופס הוצאה"; showExpenseForm() }
+            5 -> { title.text = "הוצאות"; showExpenseForm() }
         }
     }
 
@@ -575,6 +574,7 @@ class MainActivity : AppCompatActivity() {
     private fun showExpenseForm() {
         val tech = Prefs.tech(this) ?: return
         content.removeAllViews()
+        if (tech == Const.MANAGER) showExpenseReport()
         val card = LinearLayout(this)
         card.orientation = LinearLayout.VERTICAL; card.setBackgroundResource(R.drawable.card_bg)
         card.setPadding(dp(16), dp(10), dp(16), dp(16))
@@ -709,12 +709,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showExpenseReport() {
-        content.removeAllViews()
         val card = LinearLayout(this)
         card.orientation = LinearLayout.VERTICAL; card.setBackgroundResource(R.drawable.card_bg)
         card.setPadding(dp(16), dp(14), dp(16), dp(16))
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        card.layoutParams = lp
+        lp.bottomMargin = dp(12); card.layoutParams = lp
         val t = TextView(this)
         t.text = "קובץ אקסל חודשי: גיליון לכל טכנאי, שורה לכל חשבונית עם הצילום."
         t.textSize = 14f; t.setTextColor(Color.parseColor("#2A2F36"))

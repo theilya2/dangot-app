@@ -126,7 +126,6 @@ object Expenses {
         val sheets = ArrayList<XlsxWriter.Sheet>()
         var count = 0
         for (tech in Const.TECHS) {
-            if (tech == Const.MANAGER) continue
             val items = list(tech, month)
             if (items.isEmpty()) continue
             val sheet = XlsxWriter.Sheet(tech)
