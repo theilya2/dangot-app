@@ -52,7 +52,9 @@ class MainActivity : AppCompatActivity() {
         content = findViewById(R.id.content)
         progress = findViewById(R.id.progress)
         title = findViewById(R.id.topbar_title)
-        findViewById<TextView>(R.id.topbar_tech).text = tech
+        val isMgr = tech == Const.MANAGER
+        findViewById<TextView>(R.id.topbar_tech).text =
+            if (isMgr) "מנהל · " + (Prefs.mgrUser(this) ?: Managers.ADMIN) else tech
 
         findViewById<View>(R.id.rail_sched).setOnClickListener { select(0) }
         findViewById<View>(R.id.rail_notif).setOnClickListener { select(1) }
@@ -60,7 +62,15 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.rail_hist).setOnClickListener { select(3) }
         findViewById<View>(R.id.rail_mgr).setOnClickListener { select(4) }
         findViewById<View>(R.id.rail_exp).setOnClickListener { select(5) }
-        if (tech == Const.MANAGER) findViewById<View>(R.id.rail_mgr).visibility = View.VISIBLE
+        findViewById<View>(R.id.rail_users).setOnClickListener { select(6) }
+        if (isMgr) {
+            // Manager screen is separate: no technician schedule or history, only manager things.
+            findViewById<View>(R.id.rail_sched).visibility = View.GONE
+            findViewById<View>(R.id.rail_hist).visibility = View.GONE
+            findViewById<View>(R.id.rail_mgr).visibility = View.VISIBLE
+            if (Prefs.isAdmin(this)) findViewById<View>(R.id.rail_users).visibility = View.VISIBLE
+            checkMgrStillExists()
+        }
         History.prune(this)
         Updater.auto(this)
 
@@ -72,7 +82,7 @@ class MainActivity : AppCompatActivity() {
     private fun select(which: Int) {
         tab = which
         // rail highlight
-        val ids = intArrayOf(R.id.rail_sched, R.id.rail_notif, R.id.rail_upd, R.id.rail_hist, R.id.rail_mgr, R.id.rail_exp)
+        val ids = intArrayOf(R.id.rail_sched, R.id.rail_notif, R.id.rail_upd, R.id.rail_hist, R.id.rail_mgr, R.id.rail_exp, R.id.rail_users)
         for (i in ids.indices) {
             findViewById<View>(ids[i]).setBackgroundColor(
                 if (i == which) Color.parseColor("#E8EEFB") else Color.TRANSPARENT
@@ -81,11 +91,12 @@ class MainActivity : AppCompatActivity() {
         content.removeAllViews()
         when (which) {
             0 -> { title.text = "הלו״ז שלי"; loadSchedule() }
-            1 -> { title.text = "התראות שלי"; loadNotifications() }
+            1 -> { title.text = if (Prefs.tech(this) == Const.MANAGER) "תשובות מטכנאים" else "התראות שלי"; loadNotifications() }
             2 -> { title.text = "עדכונים"; showUpdates() }
             3 -> { title.text = "היסטוריית הודעות"; loadHistory() }
-            4 -> { title.text = "מסך מנהל"; loadManager() }
-            5 -> { title.text = "הוצאות"; showExpenseForm() }
+            4 -> { title.text = "מי סימן מה על כל קריאה"; loadManager() }
+            5 -> { title.text = if (Prefs.tech(this) == Const.MANAGER) "דוח הוצאות" else "הוצאות"; showExpenseForm() }
+            6 -> { title.text = "משתמשי מנהל"; showUsers() }
         }
     }
 
@@ -468,10 +479,21 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- Manager tab ----------------
 
+    private val CASE_RE = Regex("\\b[A-Z]{1,4}\\d{5,}\\b")
+
+    /** Call number of an alert: the diary's caseId field, else a number like SC26037764 in the title or text. */
+    private fun caseOf(h: JSONObject): String {
+        h.optString("caseId", "").trim().let { if (it.isNotBlank()) return it }
+        CASE_RE.find(h.optString("title", ""))?.let { return it.value }
+        CASE_RE.find(h.optString("text", ""))?.let { return it.value }
+        return ""
+    }
+
     private fun loadManager() {
         progress.visibility = View.VISIBLE
         Thread {
-            val cutoff = System.currentTimeMillis() - 48 * 3600_000L
+            val days = 7
+            val cutoff = System.currentTimeMillis() - days * 24 * 3600_000L
             val rows = ArrayList<Pair<String, JSONObject>>()
             val hist = Api.getObj(Api.url("history"))
             val pending = Api.getObj(Api.url("notify"))
@@ -497,23 +519,158 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-            fun open(h: JSONObject) = h.optString("reply", "").isBlank()
-            rows.sortWith(compareBy<Pair<String, JSONObject>> { if (open(it.second)) 0 else 1 }
-                .thenByDescending { it.second.optLong("ts", it.second.optLong("deliveredAt", 0L)) })
-            val openCount = rows.count { open(it.second) }
-            val notOk = rows.count { val r = it.second.optString("reply", ""); r.isNotBlank() && r != History.OK }
+            fun t(h: JSONObject) = h.optLong("ts", h.optLong("deliveredAt", 0L))
+            fun needs(h: JSONObject) = h.optString("reply", "").let { it.isBlank() || it != History.OK }
+            // group by call
+            val groups = LinkedHashMap<String, MutableList<Pair<String, JSONObject>>>()
+            for (r in rows) groups.getOrPut(caseOf(r.second)) { ArrayList() }.add(r)
+            for (g in groups.values) g.sortByDescending { t(it.second) }
+            val order = groups.entries.sortedWith(
+                compareBy<Map.Entry<String, MutableList<Pair<String, JSONObject>>>> { if (it.key.isBlank()) 2 else if (it.value.any { r -> needs(r.second) }) 0 else 1 }
+                    .thenByDescending { it.value.maxOf { r -> t(r.second) } })
+            val calls = groups.keys.count { it.isNotBlank() }
+            val attention = groups.filter { it.key.isNotBlank() && it.value.any { r -> needs(r.second) } }.size
             runOnUiThread {
                 progress.visibility = View.GONE
                 if (tab != 4) return@runOnUiThread
                 content.removeAllViews()
-                addSub("48 השעות האחרונות · $openCount בלי תשובה · $notOk ענו שלא יגיעו או צריכים תאום")
+                addSub("$days הימים האחרונים · $calls קריאות · $attention מהן עם תשובה חסרה, \"לא אגיע\" או \"צריך תאום\"")
                 val refresh = chip("↻ רענון", "#0D3B66") { loadManager() }
                 val rl = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 rl.bottomMargin = dp(10); refresh.layoutParams = rl
                 content.addView(refresh)
-                if (rows.isEmpty()) { val tv = TextView(this); tv.text = "לא נשלחו הודעות לטכנאים ב-48 השעות האחרונות."
-                    tv.textSize = 15f; tv.setTextColor(Color.parseColor("#55606C")); content.addView(tv); return@runOnUiThread }
-                for ((tech, h) in rows) content.addView(historyCard(tech, h))
+                if (rows.isEmpty()) { msg("לא נשלחו הודעות לטכנאים ב-$days הימים האחרונים."); return@runOnUiThread }
+                for ((cn, list) in order) content.addView(callCard(cn, list))
+            }
+        }.start()
+    }
+
+    /** One call: who got what about it and how each one answered, newest first. */
+    private fun callCard(cn: String, list: List<Pair<String, JSONObject>>): View {
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL; card.setBackgroundResource(R.drawable.card_bg)
+        card.setPadding(dp(14), dp(10), dp(14), dp(10))
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.bottomMargin = dp(8); card.layoutParams = lp
+
+        val first = list.first().second
+        val head = TextView(this)
+        head.text = if (cn.isBlank()) "הודעות בלי מספר קריאה"
+            else "קריאה $cn" + first.optString("customer", "").let { if (it.isNotBlank()) " · $it" else "" }
+        head.textSize = 15.5f; head.setTypeface(null, Typeface.BOLD); head.setTextColor(Color.parseColor("#0D3B66"))
+        card.addView(head)
+        first.optString("address", "").takeIf { it.isNotBlank() }?.let {
+            val a = TextView(this); a.text = "📍 $it"; a.textSize = 12.5f; a.setTextColor(Color.parseColor("#55606C"))
+            card.addView(a)
+        }
+        for ((tech, h) in list.take(20)) {
+            val row = LinearLayout(this); row.orientation = LinearLayout.HORIZONTAL; row.gravity = Gravity.CENTER_VERTICAL
+            row.setPadding(0, dp(8), 0, 0)
+            val info = LinearLayout(this); info.orientation = LinearLayout.VERTICAL
+            info.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            val who = TextView(this); who.text = tech; who.textSize = 14f; who.setTypeface(null, Typeface.BOLD)
+            who.setTextColor(Color.parseColor("#2A2F36")); info.addView(who)
+            val ttl = h.optString("title", "").replace(CASE_RE, "").replace(Regex("[·\\s]+$"), "").trim()
+            val times = ArrayList<String>()
+            if (ttl.isNotBlank()) times.add(ttl)
+            h.optLong("ts", 0L).let { if (it > 0) times.add("נשלחה " + hm(it)) }
+            h.optLong("ackAt", 0L).let { if (it > 0) times.add("נענתה " + hm(it)) }
+            val sub = TextView(this); sub.text = times.joinToString(" · "); sub.textSize = 12f
+            sub.setTextColor(Color.parseColor("#78808C")); info.addView(sub)
+            row.addView(info)
+            val reply = h.optString("reply", ""); val delivered = h.optLong("deliveredAt", 0L)
+            val badge = TextView(this)
+            badge.text = when { reply.isNotBlank() -> reply; delivered > 0 -> "לא ענה"; else -> "לא הגיע לטלפון" }
+            badge.textSize = 12f; badge.setTypeface(null, Typeface.BOLD)
+            badge.setTextColor(Color.WHITE); badge.setPadding(dp(10), dp(4), dp(10), dp(4))
+            val bg = resources.getDrawable(R.drawable.badge_bg, theme).mutate()
+            bg.setTint(Color.parseColor(if (reply.isNotBlank()) replyColor(reply) else if (delivered > 0) "#E0A800" else "#9AA3AF"))
+            badge.background = bg
+            row.addView(badge)
+            card.addView(row)
+        }
+        return card
+    }
+
+    // ---------------- Manager users tab (main manager only) ----------------
+
+    /** A manager user that the main manager removed is logged out on the next start. */
+    private fun checkMgrStillExists() {
+        val u = Prefs.mgrUser(this) ?: return
+        if (u == Managers.ADMIN) return
+        Thread {
+            if (Managers.exists(u) == false) runOnUiThread {
+                Toast.makeText(this, "המשתמש $u הוסר. צריך להתחבר מחדש.", Toast.LENGTH_LONG).show()
+                Prefs.clearTech(this); startActivity(Intent(this, SelectActivity::class.java)); finish()
+            }
+        }.start()
+    }
+
+    private fun showUsers() {
+        if (!Prefs.isAdmin(this)) { msg("רק המנהל הראשי מנהל משתמשים."); return }
+        content.removeAllViews()
+        addSub("משתמשים שתיצור כאן נכנסים כמנהל עם שם משתמש וסיסמה. הסיסמה נשמרת מוצפנת, ואפשר להסיר משתמש בכל רגע.")
+        val form = LinearLayout(this)
+        form.orientation = LinearLayout.VERTICAL; form.setBackgroundResource(R.drawable.card_bg)
+        form.setPadding(dp(16), dp(14), dp(16), dp(14))
+        val flp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        flp.bottomMargin = dp(12); form.layoutParams = flp
+        form.addView(label("משתמש חדש"))
+        val name = field("שם משתמש", InputType.TYPE_CLASS_TEXT)
+        val pass = field("סיסמה (לפחות 6 תווים)", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        val pass2 = field("סיסמה שוב", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        form.addView(name); form.addView(pass); form.addView(pass2)
+        val add = Button(this); add.text = "➕ צור משתמש"; add.setTextColor(Color.WHITE)
+        add.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#1E40AF"))
+        add.setOnClickListener {
+            val n = name.text.toString().trim(); val p = pass.text.toString()
+            when {
+                !Managers.validName(n) -> Toast.makeText(this, "שם לא תקין (בלי . # $ [ ] /)", Toast.LENGTH_LONG).show()
+                p.length < 6 -> Toast.makeText(this, "סיסמה קצרה מדי", Toast.LENGTH_LONG).show()
+                p != pass2.text.toString() -> Toast.makeText(this, "הסיסמאות לא זהות", Toast.LENGTH_LONG).show()
+                else -> {
+                    add.isEnabled = false
+                    Thread {
+                        val ex = Managers.exists(n)
+                        val ok = ex == false && Managers.add(n, p)
+                        runOnUiThread {
+                            add.isEnabled = true
+                            Toast.makeText(this, if (ok) "המשתמש $n נוצר" else if (ex == true) "כבר יש משתמש בשם הזה" else "לא נשמר, בדוק חיבור", Toast.LENGTH_LONG).show()
+                            if (ok && tab == 6) showUsers()
+                        }
+                    }.start()
+                }
+            }
+        }
+        form.addView(add)
+        content.addView(form)
+        val listBox = LinearLayout(this); listBox.orientation = LinearLayout.VERTICAL
+        content.addView(listBox)
+        progress.visibility = View.VISIBLE
+        Thread {
+            val users = Managers.list()
+            runOnUiThread {
+                progress.visibility = View.GONE
+                if (tab != 6) return@runOnUiThread
+                listBox.addView(label("משתמשים קיימים (${users.size})"))
+                if (users.isEmpty()) { val tv = TextView(this); tv.text = "עוד אין משתמשים."; tv.setTextColor(Color.parseColor("#55606C")); listBox.addView(tv) }
+                for ((u, at) in users) {
+                    val row = LinearLayout(this); row.orientation = LinearLayout.HORIZONTAL; row.gravity = Gravity.CENTER_VERTICAL
+                    row.setBackgroundResource(R.drawable.card_bg); row.setPadding(dp(14), dp(10), dp(14), dp(10))
+                    val rlp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    rlp.bottomMargin = dp(6); row.layoutParams = rlp
+                    val tv = TextView(this); tv.text = u + (if (at > 0) "  ·  נוצר " + hm(at) else "")
+                    tv.textSize = 14.5f; tv.setTextColor(Color.parseColor("#2A2F36"))
+                    tv.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    row.addView(tv)
+                    row.addView(chip("הסר", "#B00020") {
+                        AlertDialog.Builder(this).setTitle("להסיר את $u?")
+                            .setMessage("הטלפון שלו יתנתק מחשבון המנהל בפתיחה הבאה של האפליקציה.")
+                            .setPositiveButton("הסר") { _, _ -> Thread { Managers.remove(u); runOnUiThread { if (tab == 6) showUsers() } }.start() }
+                            .setNegativeButton("ביטול", null).show()
+                    })
+                    listBox.addView(row)
+                }
             }
         }.start()
     }
@@ -795,18 +952,23 @@ class MainActivity : AppCompatActivity() {
         rcard.layoutParams = rlp
 
         val rt = TextView(this)
-        rt.text = "שינוי טכנאי"; rt.textSize = 15f; rt.setTypeface(null, Typeface.BOLD); rt.setTextColor(Color.parseColor("#0D3B66"))
+        val mgrHere = Prefs.tech(this) == Const.MANAGER
+        rt.text = if (mgrHere) "התנתקות" else "שינוי טכנאי"; rt.textSize = 15f; rt.setTypeface(null, Typeface.BOLD); rt.setTextColor(Color.parseColor("#0D3B66"))
         rcard.addView(rt)
         val rsub = TextView(this)
-        rsub.text = "מחובר כעת: ${Prefs.tech(this)}\nאיפוס דורש קוד הרשאה."
+        rsub.text = if (mgrHere) "מחובר כעת כמנהל: ${Prefs.mgrUser(this) ?: Managers.ADMIN}"
+            else "מחובר כעת: ${Prefs.tech(this)}\nאיפוס דורש קוד הרשאה."
         rsub.textSize = 13f; rsub.setTextColor(Color.parseColor("#78808C")); rsub.setPadding(0, dp(6), 0, 0)
         rcard.addView(rsub)
         val rbtn = Button(this)
-        rbtn.text = "🔓 אפס בחירת טכנאי"; rbtn.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#B00020"))
+        rbtn.text = if (mgrHere) "🚪 התנתק" else "🔓 אפס בחירת טכנאי"; rbtn.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#B00020"))
         rbtn.setTextColor(Color.WHITE)
         val rblp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT); rblp.topMargin = dp(12)
         rbtn.layoutParams = rblp
-        rbtn.setOnClickListener { askResetCode() }
+        rbtn.setOnClickListener {
+            if (mgrHere) { Prefs.clearTech(this); startActivity(Intent(this, SelectActivity::class.java)); finish() }
+            else askResetCode()
+        }
         rcard.addView(rbtn)
         content.addView(rcard)
 

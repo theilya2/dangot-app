@@ -14,11 +14,11 @@ import android.provider.Settings
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.Toast
 import android.text.InputType
 import androidx.appcompat.app.AlertDialog
-import java.security.MessageDigest
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 
@@ -40,30 +40,44 @@ class SelectActivity : AppCompatActivity() {
         }
     }
 
-    /** The manager account needs the password set in GitHub (secret MANAGER_PASSWORD). */
+    /** Manager login: the main manager ("מנהל ראשי") with the GitHub password, or a user the main manager created. */
     private fun askManagerPassword(onOk: () -> Unit) {
-        val expected = BuildConfig.MANAGER_PASS_SHA256
-        if (expected.isBlank()) {
-            Toast.makeText(this, "לא הוגדרה סיסמת מנהל בגרסה הזו", Toast.LENGTH_LONG).show()
-            return
-        }
-        val input = EditText(this)
-        input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        input.hint = "סיסמה"
+        val user = EditText(this)
+        user.inputType = InputType.TYPE_CLASS_TEXT
+        user.hint = "שם משתמש (ריק = ${Managers.ADMIN})"
+        val pass = EditText(this)
+        pass.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        pass.hint = "סיסמה"
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val wrap = LinearLayout(this); wrap.orientation = LinearLayout.VERTICAL; wrap.setPadding(pad, pad / 2, pad, 0)
+        wrap.addView(user); wrap.addView(pass)
         AlertDialog.Builder(this)
             .setTitle("כניסת מנהל")
-            .setView(input)
+            .setView(wrap)
             .setPositiveButton("כניסה") { _, _ ->
-                if (sha256(input.text.toString()).equals(expected, ignoreCase = true)) onOk()
-                else Toast.makeText(this, "סיסמה שגויה", Toast.LENGTH_LONG).show()
+                val u = user.text.toString().trim().ifBlank { Managers.ADMIN }
+                val p = pass.text.toString()
+                if (u == Managers.ADMIN || u == Const.MANAGER) {
+                    if (!Managers.adminConfigured()) { toast("לא הוגדרה סיסמת מנהל בגרסה הזו"); return@setPositiveButton }
+                    if (Managers.checkAdmin(p)) { Prefs.setMgrUser(this, Managers.ADMIN); onOk() } else toast("סיסמה שגויה")
+                    return@setPositiveButton
+                }
+                Thread {
+                    val ok = Managers.check(u, p)
+                    runOnUiThread {
+                        when (ok) {
+                            true -> { Prefs.setMgrUser(this, u); onOk() }
+                            false -> toast("שם משתמש או סיסמה שגויים")
+                            null -> toast("אין חיבור לשרת, נסה שוב")
+                        }
+                    }
+                }.start()
             }
             .setNegativeButton("ביטול", null)
             .show()
     }
 
-    private fun sha256(s: String): String =
-        MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
+    private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
 
     private fun register(tech: String) {
         run {

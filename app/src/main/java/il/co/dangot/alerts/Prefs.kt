@@ -7,7 +7,12 @@ object Prefs {
 
     fun tech(c: Context): String? = p(c).getString("tech", null)
     fun setTech(c: Context, t: String) = p(c).edit().putString("tech", t).apply()
-    fun clearTech(c: Context) = p(c).edit().remove("tech").apply()
+    fun clearTech(c: Context) = p(c).edit().remove("tech").remove("mgrUser").apply()
+
+    /** Which manager user is logged in (only when tech == Const.MANAGER). */
+    fun mgrUser(c: Context): String? = p(c).getString("mgrUser", null)
+    fun setMgrUser(c: Context, u: String) = p(c).edit().putString("mgrUser", u).apply()
+    fun isAdmin(c: Context) = tech(c) == Const.MANAGER && (mgrUser(c) ?: Managers.ADMIN) == Managers.ADMIN
 
     fun vehicle(c: Context): String = p(c).getString("vehicle", "") ?: ""
     fun setVehicle(c: Context, v: String) = p(c).edit().putString("vehicle", v).apply()
