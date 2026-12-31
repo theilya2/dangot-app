@@ -50,6 +50,8 @@ class AlertService : Service() {
 
     override fun onDestroy() {
         running = false
+        streamGen++
+        try { call?.cancel() } catch (_: Exception) {}
         try { worker?.interrupt() } catch (_: Exception) {}
         super.onDestroy()
     }
@@ -99,6 +101,7 @@ class AlertService : Service() {
         updateFg("מתחבר… ($tech)")
         worker = Thread {
             while (running && myGen == streamGen) {
+                if (Prefs.tech(this) != tech) { stopSelf(); break } // logged out or changed name
                 try {
                     val req = Request.Builder().url(url).header("Accept", "text/event-stream").build()
                     val c = client!!.newCall(req); call = c
@@ -107,7 +110,7 @@ class AlertService : Service() {
                         updateFg("מחובר ✓ — מאזין ($tech)")
                         val src = resp.body?.source() ?: return@use
                         var event = ""
-                        while (running && myGen == streamGen && !src.exhausted()) {
+                        while (running && myGen == streamGen && Prefs.tech(this) == tech && !src.exhausted()) {
                             val line = src.readUtf8Line() ?: break
                             when {
                                 line.startsWith("event:") -> event = line.substring(6).trim()
@@ -150,6 +153,8 @@ class AlertService : Service() {
     }
 
     private fun maybeAlert(id: String, n: JSONObject) {
+        val me = Prefs.tech(this)
+        if (me == null || me != currentTech) { stopSelf(); return } // never ring for a name this phone left
         if (Prefs.isSeen(this, id)) return
         val ts = n.optLong("ts", 0L)
         // ignore items older than 2 hours (stale), but still mark seen

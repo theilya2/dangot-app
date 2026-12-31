@@ -601,7 +601,7 @@ class MainActivity : AppCompatActivity() {
         Thread {
             if (Managers.exists(u) == false) runOnUiThread {
                 Toast.makeText(this, "המשתמש $u הוסר. צריך להתחבר מחדש.", Toast.LENGTH_LONG).show()
-                Prefs.clearTech(this); startActivity(Intent(this, SelectActivity::class.java)); finish()
+                Session.logout(this); startActivity(Intent(this, SelectActivity::class.java)); finish()
             }
         }.start()
     }
@@ -966,7 +966,7 @@ class MainActivity : AppCompatActivity() {
         val rblp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT); rblp.topMargin = dp(12)
         rbtn.layoutParams = rblp
         rbtn.setOnClickListener {
-            if (mgrHere) { Prefs.clearTech(this); startActivity(Intent(this, SelectActivity::class.java)); finish() }
+            if (mgrHere) { Session.logout(this); startActivity(Intent(this, SelectActivity::class.java)); finish() }
             else askResetCode()
         }
         rcard.addView(rbtn)
@@ -1002,7 +1002,7 @@ class MainActivity : AppCompatActivity() {
             .setView(wrap)
             .setPositiveButton("אשר") { _, _ ->
                 if (input.text.toString().trim() == Prefs.RESET_CODE) {
-                    Prefs.clearTech(this)
+                    Session.logout(this)
                     startActivity(Intent(this, SelectActivity::class.java))
                     finish()
                 } else {

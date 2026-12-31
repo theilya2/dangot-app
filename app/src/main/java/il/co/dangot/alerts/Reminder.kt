@@ -47,6 +47,11 @@ object Reminder {
         try { c.getSystemService(AlarmManager::class.java).cancel(pi(c, id)) } catch (_: Exception) {}
     }
 
+    /** Logout: drop every waiting alert and its alarm. */
+    fun stopAll(c: Context) {
+        for (id in prefs(c).all.keys.toList()) stop(c, id)
+    }
+
     /** After a reboot alarms are lost: re-schedule every alert still waiting. */
     fun rescheduleAll(c: Context) {
         for (id in prefs(c).all.keys) schedule(c, id, 60_000L)
@@ -75,7 +80,7 @@ object Reminder {
 
     internal fun onAlarm(c: Context, id: String) {
         val raw = prefs(c).getString(id, null) ?: return // already acknowledged
-        val tech = Prefs.tech(c) ?: return
+        val tech = Prefs.tech(c) ?: run { stop(c, id); return }
         val o = try { JSONObject(raw) } catch (_: Exception) { stop(c, id); return }
         // still waiting in Firebase? (null = acked elsewhere or removed by the dispatcher)
         var gone = false
